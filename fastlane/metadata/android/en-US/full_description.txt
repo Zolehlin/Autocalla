@@ -1,0 +1,12 @@
+Autocall places phone calls for you at the times you choose, even while you sleep.
+
+Pick a contact, set the time with AM/PM, and choose the days it repeats, such as every morning and evening. Add an optional stop time, and if nobody answers, Autocall redials about every minute until then.
+
+Features:
+- Simple list of scheduled calls with on/off switches
+- Repeat on any days of the week, or call once
+- Stop time with automatic redial
+- Calls start again after your phone restarts
+- Works offline from your own SIM, with no account and no ads
+
+Please only schedule calls to people who agreed to receive them.
