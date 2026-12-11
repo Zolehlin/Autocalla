@@ -15,7 +15,9 @@ data class CallSchedule(
     val hour: Int,
     val minute: Int,
     val days: List<Int>,
-    val enabled: Boolean
+    val enabled: Boolean,
+    val stopHour: Int = -1,
+    val stopMinute: Int = -1
 )
 
 object ScheduleStore {
@@ -40,7 +42,9 @@ object ScheduleStore {
                     o.getInt("hour"),
                     o.getInt("minute"),
                     days,
-                    o.getBoolean("enabled")
+                    o.getBoolean("enabled"),
+                    o.optInt("stopHour", -1),
+                    o.optInt("stopMinute", -1)
                 )
             )
         }
@@ -58,6 +62,8 @@ object ScheduleStore {
             o.put("minute", s.minute)
             o.put("days", JSONArray(s.days))
             o.put("enabled", s.enabled)
+            o.put("stopHour", s.stopHour)
+            o.put("stopMinute", s.stopMinute)
             arr.put(o)
         }
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
@@ -92,6 +98,24 @@ object Scheduler {
         )
     }
 
+    private fun retryPending(
+        context: Context,
+        s: CallSchedule,
+        sessionStart: Long,
+        stopAt: Long
+    ): PendingIntent {
+        val intent = Intent(context, CallReceiver::class.java)
+        intent.putExtra("id", s.id)
+        intent.putExtra("number", s.number)
+        intent.putExtra("retry", true)
+        intent.putExtra("sessionStart", sessionStart)
+        intent.putExtra("stopAt", stopAt)
+        return PendingIntent.getBroadcast(
+            context, -s.id - 1, intent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+    }
+
     fun schedule(context: Context, s: CallSchedule) {
         val am = context.getSystemService(Context.ALARM_SERVICE) as AlarmManager
         try {
@@ -105,9 +129,29 @@ object Scheduler {
         }
     }
 
+    fun scheduleRetry(
+        context: Context,
+        s: CallSchedule,
+        sessionStart: Long,
+        stopAt: Long,
+        delayMs: Long
+    ) {
+        val am = context.getSystemService(Context.ALARM_SERVICE) as AlarmManager
+        try {
+            am.setExactAndAllowWhileIdle(
+                AlarmManager.RTC_WAKEUP,
+                System.currentTimeMillis() + delayMs,
+                retryPending(context, s, sessionStart, stopAt)
+            )
+        } catch (e: SecurityException) {
+            e.printStackTrace()
+        }
+    }
+
     fun cancel(context: Context, s: CallSchedule) {
         val am = context.getSystemService(Context.ALARM_SERVICE) as AlarmManager
         am.cancel(pending(context, s))
+        am.cancel(retryPending(context, s, 0L, 0L))
     }
 
     fun scheduleAll(context: Context) {
