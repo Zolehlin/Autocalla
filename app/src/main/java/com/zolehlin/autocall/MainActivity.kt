@@ -46,6 +46,11 @@ fun daysText(days: List<Int>): String {
     return dayOptions.filter { days.contains(it.second) }.joinToString(", ") { it.first }
 }
 
+fun timeText(hour: Int, minute: Int): String {
+    val h = if (hour % 12 == 0) 12 else hour % 12
+    return String.format("%d:%02d %s", h, minute, if (hour < 12) "AM" else "PM")
+}
+
 @Composable
 fun AutocallScreen() {
     val context = LocalContext.current
@@ -53,15 +58,17 @@ fun AutocallScreen() {
         mutableStateListOf<CallSchedule>().apply { addAll(ScheduleStore.load(context)) }
     }
     var showDialog by remember { mutableStateOf(false) }
-    var hasPermission by remember {
-        mutableStateOf(
-            context.checkSelfPermission(Manifest.permission.CALL_PHONE) ==
-                PackageManager.PERMISSION_GRANTED
-        )
-    }
+
+    fun permsGranted(): Boolean =
+        context.checkSelfPermission(Manifest.permission.CALL_PHONE) ==
+            PackageManager.PERMISSION_GRANTED &&
+            context.checkSelfPermission(Manifest.permission.READ_CALL_LOG) ==
+            PackageManager.PERMISSION_GRANTED
+
+    var hasPermission by remember { mutableStateOf(permsGranted()) }
     val launcher = rememberLauncherForActivityResult(
-        ActivityResultContracts.RequestPermission()
-    ) { hasPermission = it }
+        ActivityResultContracts.RequestMultiplePermissions()
+    ) { _ -> hasPermission = permsGranted() }
 
     fun persist() {
         ScheduleStore.save(context, schedules.toList())
@@ -79,9 +86,16 @@ fun AutocallScreen() {
         if (!hasPermission) {
             Card(Modifier.fillMaxWidth()) {
                 Column(Modifier.padding(16.dp)) {
-                    Text("Allow the phone permission so calls can start.")
+                    Text("Allow phone and call log access so calls can start and redial.")
                     Spacer(Modifier.height(8.dp))
-                    Button(onClick = { launcher.launch(Manifest.permission.CALL_PHONE) }) {
+                    Button(onClick = {
+                        launcher.launch(
+                            arrayOf(
+                                Manifest.permission.CALL_PHONE,
+                                Manifest.permission.READ_CALL_LOG
+                            )
+                        )
+                    }) {
                         Text("Allow")
                     }
                 }
@@ -137,10 +151,16 @@ fun ScheduleCard(s: CallSchedule, onToggle: (Boolean) -> Unit, onDelete: () -> U
         Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
                 Text(
-                    String.format("%02d:%02d", s.hour, s.minute),
+                    timeText(s.hour, s.minute),
                     style = MaterialTheme.typography.headlineSmall
                 )
                 Text(daysText(s.days), style = MaterialTheme.typography.bodyMedium)
+                if (s.stopHour >= 0) {
+                    Text(
+                        "Redials until " + timeText(s.stopHour, s.stopMinute),
+                        style = MaterialTheme.typography.bodyMedium
+                    )
+                }
                 Spacer(Modifier.height(4.dp))
                 Text(s.name, style = MaterialTheme.typography.titleMedium)
                 Text(s.number, style = MaterialTheme.typography.bodyMedium)
@@ -157,7 +177,9 @@ fun AddDialog(onDismiss: () -> Unit, onSave: (CallSchedule) -> Unit) {
     var name by remember { mutableStateOf("") }
     var number by remember { mutableStateOf("") }
     var days by remember { mutableStateOf(setOf<Int>()) }
-    val timeState = rememberTimePickerState(initialHour = 8, initialMinute = 0, is24Hour = true)
+    var useStop by remember { mutableStateOf(false) }
+    val timeState = rememberTimePickerState(initialHour = 8, initialMinute = 0, is24Hour = false)
+    val stopState = rememberTimePickerState(initialHour = 8, initialMinute = 5, is24Hour = false)
 
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -173,7 +195,9 @@ fun AddDialog(onDismiss: () -> Unit, onSave: (CallSchedule) -> Unit) {
                             timeState.hour,
                             timeState.minute,
                             days.toList(),
-                            true
+                            true,
+                            if (useStop) stopState.hour else -1,
+                            if (useStop) stopState.minute else -1
                         )
                     )
                 }
@@ -199,6 +223,8 @@ fun AddDialog(onDismiss: () -> Unit, onSave: (CallSchedule) -> Unit) {
                     modifier = Modifier.fillMaxWidth()
                 )
                 Spacer(Modifier.height(16.dp))
+                Text("Call time", style = MaterialTheme.typography.titleSmall)
+                Spacer(Modifier.height(8.dp))
                 TimePicker(state = timeState)
                 Spacer(Modifier.height(16.dp))
                 Row(
@@ -233,6 +259,19 @@ fun AddDialog(onDismiss: () -> Unit, onSave: (CallSchedule) -> Unit) {
                     else "Repeats on the days you picked",
                     style = MaterialTheme.typography.bodySmall
                 )
+                Spacer(Modifier.height(16.dp))
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text("Stop time", Modifier.weight(1f), style = MaterialTheme.typography.titleSmall)
+                    Switch(checked = useStop, onCheckedChange = { useStop = it })
+                }
+                if (useStop) {
+                    Spacer(Modifier.height(8.dp))
+                    TimeInput(state = stopState)
+                    Text(
+                        "If nobody answers, it redials about every minute until this time.",
+                        style = MaterialTheme.typography.bodySmall
+                    )
+                }
             }
         }
     )
