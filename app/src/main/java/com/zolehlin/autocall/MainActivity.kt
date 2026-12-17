@@ -184,8 +184,9 @@ fun AddDialog(onDismiss: () -> Unit, onSave: (CallSchedule) -> Unit) {
     AlertDialog(
         onDismissRequest = onDismiss,
         confirmButton = {
-            TextButton(onClick = {
-                if (number.isNotBlank()) {
+            TextButton(
+                enabled = number.isNotBlank() && days.isNotEmpty(),
+                onClick = {
                     val id = (System.currentTimeMillis() % 1000000000L).toInt()
                     onSave(
                         CallSchedule(
@@ -201,7 +202,7 @@ fun AddDialog(onDismiss: () -> Unit, onSave: (CallSchedule) -> Unit) {
                         )
                     )
                 }
-            }) { Text("Save") }
+            ) { Text("Save") }
         },
         dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
         text = {
@@ -255,9 +256,11 @@ fun AddDialog(onDismiss: () -> Unit, onSave: (CallSchedule) -> Unit) {
                 }
                 Spacer(Modifier.height(4.dp))
                 Text(
-                    if (days.isEmpty()) "No days picked: calls once, then switches off"
+                    if (days.isEmpty()) "Pick at least one day to save"
                     else "Repeats on the days you picked",
-                    style = MaterialTheme.typography.bodySmall
+                    style = MaterialTheme.typography.bodySmall,
+                    color = if (days.isEmpty()) MaterialTheme.colorScheme.error
+                    else MaterialTheme.colorScheme.onSurface
                 )
                 Spacer(Modifier.height(16.dp))
                 Row(verticalAlignment = Alignment.CenterVertically) {
