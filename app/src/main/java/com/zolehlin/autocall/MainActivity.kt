@@ -145,7 +145,7 @@ fun GlassPanel(
 ) {
     val shape = RoundedCornerShape(corner)
     val fill = if (strong) {
-        listOf(Color(0xF2191A24), Color(0xF20D0E15))
+        listOf(Color(0xFF191A24), Color(0xFF0D0E15))
     } else {
         listOf(Color(0x1FFFFFFF), Color(0x0AFFFFFF))
     }
@@ -359,17 +359,17 @@ fun AddDialog(onDismiss: () -> Unit, onSave: (CallSchedule) -> Unit) {
         properties = DialogProperties(usePlatformDefaultWidth = false)
     ) {
         GlassPanel(
-            modifier = Modifier.padding(16.dp).fillMaxWidth().fillMaxHeight(0.92f),
+            modifier = Modifier.padding(16.dp).fillMaxWidth(),
             strong = true
         ) {
             Column(
                 Modifier
-                    .weight(1f)
+                    .weight(1f, fill = false)
                     .verticalScroll(rememberScrollState())
-                    .padding(20.dp)
+                    .padding(horizontal = 20.dp, vertical = 18.dp)
             ) {
                 Text("New call", fontSize = 26.sp, fontWeight = FontWeight.Light, color = IceWhite)
-                Spacer(Modifier.height(16.dp))
+                Spacer(Modifier.height(12.dp))
                 OutlinedTextField(
                     value = name,
                     onValueChange = { name = it },
@@ -379,7 +379,7 @@ fun AddDialog(onDismiss: () -> Unit, onSave: (CallSchedule) -> Unit) {
                     colors = fieldColors,
                     modifier = Modifier.fillMaxWidth()
                 )
-                Spacer(Modifier.height(10.dp))
+                Spacer(Modifier.height(8.dp))
                 OutlinedTextField(
                     value = number,
                     onValueChange = { number = it },
@@ -390,13 +390,13 @@ fun AddDialog(onDismiss: () -> Unit, onSave: (CallSchedule) -> Unit) {
                     colors = fieldColors,
                     modifier = Modifier.fillMaxWidth()
                 )
-                Spacer(Modifier.height(20.dp))
+                Spacer(Modifier.height(14.dp))
                 Text("Call time", color = Muted)
-                Spacer(Modifier.height(8.dp))
+                Spacer(Modifier.height(6.dp))
                 Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
-                    TimePicker(state = timeState)
+                    TimeInput(state = timeState)
                 }
-                Spacer(Modifier.height(16.dp))
+                Spacer(Modifier.height(10.dp))
                 Row(
                     Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(4.dp)
@@ -443,7 +443,7 @@ fun AddDialog(onDismiss: () -> Unit, onSave: (CallSchedule) -> Unit) {
                     fontSize = 12.sp,
                     color = if (days.isEmpty()) Danger else Muted
                 )
-                Spacer(Modifier.height(20.dp))
+                Spacer(Modifier.height(12.dp))
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text("Stop time", Modifier.weight(1f), color = IceWhite)
                     Switch(
@@ -460,7 +460,7 @@ fun AddDialog(onDismiss: () -> Unit, onSave: (CallSchedule) -> Unit) {
                     )
                 }
                 if (useStop) {
-                    Spacer(Modifier.height(8.dp))
+                    Spacer(Modifier.height(6.dp))
                     Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
                         TimeInput(state = stopState)
                     }
