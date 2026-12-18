@@ -1,12 +1,16 @@
 package com.zolehlin.autocall
 
 import android.Manifest
+import android.app.Notification
+import android.app.NotificationChannel
+import android.app.NotificationManager
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.media.AudioManager
 import android.net.Uri
+import android.os.Build
 import android.os.Bundle
 import android.provider.CallLog
 import android.telecom.TelecomManager
@@ -15,24 +19,58 @@ import android.telephony.PhoneNumberUtils
 private const val RETRY_DELAY = 75_000L
 private const val WAIT_DELAY = 20_000L
 
+object Notifier {
+    private const val CHANNEL = "autocall_results"
+
+    fun show(context: Context, title: String, text: String) {
+        if (Build.VERSION.SDK_INT >= 33 &&
+            context.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) !=
+            PackageManager.PERMISSION_GRANTED
+        ) return
+        try {
+            val nm = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+            nm.createNotificationChannel(
+                NotificationChannel(CHANNEL, "Call results", NotificationManager.IMPORTANCE_DEFAULT)
+            )
+            val n = Notification.Builder(context, CHANNEL)
+                .setSmallIcon(android.R.drawable.sym_call_outgoing)
+                .setContentTitle(title)
+                .setContentText(text)
+                .setAutoCancel(true)
+                .build()
+            nm.notify((System.currentTimeMillis() % 100000L).toInt(), n)
+        } catch (e: Exception) {
+            e.printStackTrace()
+        }
+    }
+}
+
 class CallReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
         val id = intent.getIntExtra("id", -1)
-        val number = intent.getStringExtra("number") ?: return
         val isRetry = intent.getBooleanExtra("retry", false)
         val all = ScheduleStore.load(context)
         val s = all.firstOrNull { it.id == id } ?: return
+        if (!s.enabled) return
+        val number = s.number
         val now = System.currentTimeMillis()
 
         if (!isRetry) {
             val sessionStart = now - (now % 60_000L)
-            val stopAt = computeStopAt(s, sessionStart)
-            placeCall(context, number)
             if (s.days.isNotEmpty()) Scheduler.schedule(context, s)
+
+            if (now < s.pausedUntil) {
+                log(context, s, "Skipped (paused)")
+                disableOneShot(context, all, s)
+                return
+            }
+
+            placeCall(context, number)
+            val stopAt = computeStopAt(s, sessionStart)
             if (stopAt > 0L) {
                 Scheduler.scheduleRetry(context, s, sessionStart, stopAt, RETRY_DELAY)
             } else {
-                endSession(context, all, s)
+                finish(context, all, s, "Call placed")
             }
             return
         }
@@ -40,20 +78,29 @@ class CallReceiver : BroadcastReceiver() {
         val sessionStart = intent.getLongExtra("sessionStart", 0L)
         val stopAt = intent.getLongExtra("stopAt", 0L)
 
-        if (!s.enabled) return
-
         val audio = context.getSystemService(Context.AUDIO_SERVICE) as AudioManager
         if (audio.mode == AudioManager.MODE_IN_CALL || audio.mode == AudioManager.MODE_RINGTONE) {
             if (now < stopAt) {
                 Scheduler.scheduleRetry(context, s, sessionStart, stopAt, WAIT_DELAY)
             } else {
-                endSession(context, all, s)
+                finish(context, all, s, "Answered")
             }
             return
         }
 
-        if (wasAnswered(context, number, sessionStart) || now >= stopAt) {
-            endSession(context, all, s)
+        if (wasAnswered(context, number, sessionStart)) {
+            finish(context, all, s, "Answered")
+            return
+        }
+
+        if (now >= stopAt) {
+            if (s.backupNumber.isNotBlank()) {
+                placeCall(context, s.backupNumber)
+                val who = s.backupName.ifBlank { s.backupNumber }
+                finish(context, all, s, "No answer, called backup: $who")
+            } else {
+                finish(context, all, s, "No answer")
+            }
             return
         }
 
@@ -68,7 +115,20 @@ class CallReceiver : BroadcastReceiver() {
         return start + diff * 60_000L
     }
 
-    private fun endSession(context: Context, all: List<CallSchedule>, s: CallSchedule) {
+    private fun log(context: Context, s: CallSchedule, result: String) {
+        HistoryStore.add(
+            context,
+            HistoryEntry(System.currentTimeMillis(), s.name, s.number, result)
+        )
+    }
+
+    private fun finish(context: Context, all: List<CallSchedule>, s: CallSchedule, result: String) {
+        log(context, s, result)
+        Notifier.show(context, "Autocall", "${s.name}: $result")
+        disableOneShot(context, all, s)
+    }
+
+    private fun disableOneShot(context: Context, all: List<CallSchedule>, s: CallSchedule) {
         if (s.days.isEmpty()) {
             ScheduleStore.save(
                 context,
