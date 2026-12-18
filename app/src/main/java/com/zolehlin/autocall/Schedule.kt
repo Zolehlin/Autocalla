@@ -17,41 +17,24 @@ data class CallSchedule(
     val days: List<Int>,
     val enabled: Boolean,
     val stopHour: Int = -1,
-    val stopMinute: Int = -1
+    val stopMinute: Int = -1,
+    val pausedUntil: Long = 0L,
+    val backupName: String = "",
+    val backupNumber: String = ""
+)
+
+data class HistoryEntry(
+    val time: Long,
+    val name: String,
+    val number: String,
+    val result: String
 )
 
 object ScheduleStore {
     private const val PREFS = "autocall"
     private const val KEY = "schedules"
 
-    fun load(context: Context): List<CallSchedule> {
-        val text = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
-            .getString(KEY, "[]") ?: "[]"
-        val arr = JSONArray(text)
-        val list = mutableListOf<CallSchedule>()
-        for (i in 0 until arr.length()) {
-            val o = arr.getJSONObject(i)
-            val daysArr = o.getJSONArray("days")
-            val days = mutableListOf<Int>()
-            for (d in 0 until daysArr.length()) days.add(daysArr.getInt(d))
-            list.add(
-                CallSchedule(
-                    o.getInt("id"),
-                    o.getString("name"),
-                    o.getString("number"),
-                    o.getInt("hour"),
-                    o.getInt("minute"),
-                    days,
-                    o.getBoolean("enabled"),
-                    o.optInt("stopHour", -1),
-                    o.optInt("stopMinute", -1)
-                )
-            )
-        }
-        return list
-    }
-
-    fun save(context: Context, list: List<CallSchedule>) {
+    fun toJson(list: List<CallSchedule>): String {
         val arr = JSONArray()
         for (s in list) {
             val o = JSONObject()
@@ -64,10 +47,104 @@ object ScheduleStore {
             o.put("enabled", s.enabled)
             o.put("stopHour", s.stopHour)
             o.put("stopMinute", s.stopMinute)
+            o.put("pausedUntil", s.pausedUntil)
+            o.put("backupName", s.backupName)
+            o.put("backupNumber", s.backupNumber)
+            arr.put(o)
+        }
+        return arr.toString(2)
+    }
+
+    fun fromJson(text: String): List<CallSchedule> {
+        val arr = JSONArray(text)
+        val list = mutableListOf<CallSchedule>()
+        for (i in 0 until arr.length()) {
+            val o = arr.getJSONObject(i)
+            val daysArr = o.optJSONArray("days") ?: JSONArray()
+            val days = mutableListOf<Int>()
+            for (d in 0 until daysArr.length()) days.add(daysArr.getInt(d))
+            list.add(
+                CallSchedule(
+                    o.getInt("id"),
+                    o.optString("name", ""),
+                    o.getString("number"),
+                    o.optInt("hour", 8),
+                    o.optInt("minute", 0),
+                    days,
+                    o.optBoolean("enabled", true),
+                    o.optInt("stopHour", -1),
+                    o.optInt("stopMinute", -1),
+                    o.optLong("pausedUntil", 0L),
+                    o.optString("backupName", ""),
+                    o.optString("backupNumber", "")
+                )
+            )
+        }
+        return list
+    }
+
+    fun load(context: Context): List<CallSchedule> {
+        val text = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+            .getString(KEY, "[]") ?: "[]"
+        return try {
+            fromJson(text)
+        } catch (e: Exception) {
+            emptyList()
+        }
+    }
+
+    fun save(context: Context, list: List<CallSchedule>) {
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+            .edit().putString(KEY, toJson(list)).apply()
+    }
+}
+
+object HistoryStore {
+    private const val PREFS = "autocall"
+    private const val KEY = "history"
+    private const val MAX = 60
+
+    fun load(context: Context): List<HistoryEntry> {
+        val text = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+            .getString(KEY, "[]") ?: "[]"
+        return try {
+            val arr = JSONArray(text)
+            val list = mutableListOf<HistoryEntry>()
+            for (i in 0 until arr.length()) {
+                val o = arr.getJSONObject(i)
+                list.add(
+                    HistoryEntry(
+                        o.optLong("t", 0L),
+                        o.optString("n", ""),
+                        o.optString("p", ""),
+                        o.optString("r", "")
+                    )
+                )
+            }
+            list
+        } catch (e: Exception) {
+            emptyList()
+        }
+    }
+
+    fun add(context: Context, entry: HistoryEntry) {
+        val list = (listOf(entry) + load(context)).take(MAX)
+        val arr = JSONArray()
+        for (h in list) {
+            val o = JSONObject()
+            o.put("t", h.time)
+            o.put("n", h.name)
+            o.put("p", h.number)
+            o.put("r", h.result)
             arr.put(o)
         }
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
             .edit().putString(KEY, arr.toString()).apply()
+    }
+
+    fun clear(context: Context) {
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+            .edit().putString(KEY, "[]").apply()
     }
 }
 
