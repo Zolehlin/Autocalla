@@ -1,1 +1,32 @@
+name: Create signing key
+on: workflow_dispatch
 
+jobs:
+  keygen:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+      - name: Generate key and save it as secrets
+        env:
+          GH_TOKEN: ${{ secrets.KEYGEN_PAT }}
+          REPO: ${{ github.repository }}
+        run: |
+          set -e
+          if gh secret list --repo "$REPO" | grep -q ANDROID_KEYSTORE_BASE64; then
+            echo "A signing key already exists. Stopping so it is not overwritten."
+            exit 1
+          fi
+          PASS=$(openssl rand -hex 16)
+          echo "::add-mask::$PASS"
+          keytool -genkeypair -keystore release.p12 -storetype PKCS12 \
+            -alias autocall -keyalg RSA -keysize 4096 -validity 36500 \
+            -storepass "$PASS" -keypass "$PASS" \
+            -dname "CN=Autocall, O=Zolehlin"
+          base64 -w0 release.p12 > ks.b64
+          gh secret set ANDROID_KEYSTORE_BASE64 --repo "$REPO" < ks.b64
+          printf '%s' "$PASS" | gh secret set ANDROID_KEYSTORE_PASSWORD --repo "$REPO"
+          printf '%s' "autocall" | gh secret set ANDROID_KEY_ALIAS --repo "$REPO"
+          keytool -list -v -keystore release.p12 -storetype PKCS12 -storepass "$PASS" | grep "SHA256:"
